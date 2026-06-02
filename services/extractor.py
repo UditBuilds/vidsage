@@ -7,15 +7,34 @@ level, and an estimated read time.
 """
 
 import json
+import time
 
 from groq import Groq
+
+try:  # RateLimitError location can vary across groq SDK versions.
+    from groq import RateLimitError
+except ImportError:  # pragma: no cover - defensive fallback
+    RateLimitError = None
 
 from config import Config
 
 
 # Transcripts longer than this many characters are split and processed in
-# chunks, then merged back together.
-MAX_CHARS = 12000
+# chunks, then merged back together. A larger chunk size means fewer Groq
+# API calls for long videos, which helps avoid rate limits.
+MAX_CHARS = 20000
+
+# Hard cap on the number of chunks (and therefore API calls) for a single
+# extraction. Very long videos (2-3+ hours) are sampled down to this many
+# evenly-spaced chunks instead of being processed in full.
+MAX_CHUNKS = 6
+
+# Seconds to pause between consecutive chunk API calls, to stay under
+# Groq's request-rate limits.
+CHUNK_DELAY_SECONDS = 2
+
+# Seconds to wait before retrying once after a rate-limit (429) error.
+RATE_LIMIT_BACKOFF_SECONDS = 10
 
 # Rough heading break used when slicing the transcript into chunks so we
 # avoid cutting in the middle of a sentence where possible.
@@ -169,6 +188,31 @@ def _chunk_text(text, max_chars=MAX_CHARS):
     return [c for c in chunks if c]
 
 
+def _sample_chunks(chunks, max_chunks=MAX_CHUNKS):
+    """Reduce a long chunk list to at most ``max_chunks`` even samples.
+
+    Always keeps the first and last chunk, and spaces the remaining picks
+    evenly across the transcript so the beginning, middle sections, and end
+    are all represented. This caps the number of API calls for very long
+    videos instead of processing every chunk.
+    """
+    n = len(chunks)
+    if n <= max_chunks:
+        return chunks
+
+    # Evenly spaced indices from 0..n-1, inclusive of both endpoints.
+    indices = [round(i * (n - 1) / (max_chunks - 1)) for i in range(max_chunks)]
+
+    # Rounding can produce duplicates; de-duplicate while preserving order.
+    seen = set()
+    sampled = []
+    for idx in indices:
+        if idx not in seen:
+            seen.add(idx)
+            sampled.append(chunks[idx])
+    return sampled
+
+
 def _strip_to_json(content):
     """Best-effort extraction of a JSON object from a model response.
 
@@ -195,14 +239,40 @@ def _strip_to_json(content):
     return text.strip()
 
 
-def _call_groq(messages, client):
-    """Send a chat completion request to Groq and return the raw content."""
-    response = client.chat.completions.create(
+def _is_rate_limit_error(exc):
+    """Return True if the exception represents a Groq rate-limit (429)."""
+    if RateLimitError is not None and isinstance(exc, RateLimitError):
+        return True
+    if getattr(exc, "status_code", None) == 429:
+        return True
+    text = str(exc).lower()
+    return "429" in text or "rate limit" in text or "rate_limit" in text
+
+
+def _create_completion(messages, client):
+    """Issue a single Groq chat completion request."""
+    return client.chat.completions.create(
         model=Config.GROQ_LLM_MODEL,
         messages=messages,
         temperature=0.3,
         response_format={"type": "json_object"},
     )
+
+
+def _call_groq(messages, client):
+    """Send a chat completion request to Groq and return the raw content.
+
+    On a rate-limit (429) error, waits ``RATE_LIMIT_BACKOFF_SECONDS`` and
+    retries once before letting the error propagate.
+    """
+    try:
+        response = _create_completion(messages, client)
+    except Exception as exc:  # noqa: BLE001
+        if not _is_rate_limit_error(exc):
+            raise
+        # Exponential-style backoff: pause, then retry exactly once.
+        time.sleep(RATE_LIMIT_BACKOFF_SECONDS)
+        response = _create_completion(messages, client)
     return response.choices[0].message.content
 
 
@@ -346,11 +416,23 @@ def extract_notes(transcript_data):
         if len(chunks) == 1:
             return _extract_single(chunks[0], client)
 
+        # Cap very long videos to a bounded number of evenly-sampled chunks
+        # so we don't fire dozens of API calls and trip the rate limit.
+        chunks = _sample_chunks(chunks)
+
         total = len(chunks)
-        parts = [
-            _extract_single(chunk, client, is_chunk=True, part=i + 1, total=total)
-            for i, chunk in enumerate(chunks)
-        ]
+        parts = []
+        for i, chunk in enumerate(chunks):
+            parts.append(
+                _extract_single(
+                    chunk, client, is_chunk=True, part=i + 1, total=total
+                )
+            )
+            # Pause between consecutive calls (but not after the last one)
+            # to stay within Groq's request-rate limits.
+            if i < total - 1:
+                time.sleep(CHUNK_DELAY_SECONDS)
+
         return _merge_results(parts)
     except ValueError as exc:
         # JSON parsing failed even after the stricter retry.

@@ -259,7 +259,21 @@ def extract():
         # Step 3: extract structured notes.
         notes = extract_notes(transcript_data)
         if notes.get("error"):
-            flash(f"Note extraction failed: {notes['error']}", "error")
+            err = str(notes["error"]).lower()
+            # Rate-limit / length failures get an actionable message.
+            if (
+                "429" in err
+                or "rate limit" in err
+                or "ratelimiterror" in err
+                or "too long" in err
+            ):
+                flash(
+                    "Video is too long to process fully. Try a video under "
+                    "90 minutes for best results.",
+                    "error",
+                )
+            else:
+                flash(f"Note extraction failed: {notes['error']}", "error")
             return redirect(url_for("index"))
 
         # Step 4: persist.
