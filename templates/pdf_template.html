@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        /* ----------------------------------------------------------------
+           Page setup.
+           xhtml2pdf cannot paint the page background, so the design uses
+           dark "cards" (block <div>/<table> elements with their own dark
+           background) on the page. Each card is an independent block, so
+           the document paginates cleanly for notes of any length. Only a
+           footer @frame is declared (the default content area handles the
+           main flow) — this avoids the background-overlap bugs that appear
+           when a full-page content frame is combined with nested cards.
+        ---------------------------------------------------------------- */
+        @page {
+            size: a4 portrait;
+            margin: 1.4cm 1.3cm 1.8cm 1.3cm;
+
+            @frame footer_frame {
+                -pdf-frame-content: footer_content;
+                left: 1.3cm; top: 28.0cm; width: 18.4cm; height: 1.2cm;
+            }
+        }
+
+        @media print {
+            .note-block { page-break-inside: avoid; }
+            .card       { page-break-inside: avoid; }
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: "Inter", "Helvetica", sans-serif;
+            font-size: 10.5pt;
+            line-height: 1.45;
+            color: #20202c;            /* safe dark default on the white page */
+        }
+
+        /* ---- Header card ---- */
+        .header {
+            background-color: #13131a;
+            border-left: 4pt solid #6c63ff;
+            padding: 14pt 16pt;
+            margin-bottom: 14pt;
+        }
+        .brand { color: #6c63ff; font-size: 22pt; font-weight: bold; }
+        .brand-teal { color: #00d4aa; }
+        .video-title {
+            color: #ffffff;
+            font-size: 14pt;
+            font-weight: bold;
+            padding-top: 5pt;
+        }
+
+        /* ---- Metadata badges ---- */
+        .meta-table { margin-bottom: 8pt; }
+        .meta-table td { padding-right: 8pt; }
+        .badge {
+            background-color: #1a1a24;
+            border: 0.7pt solid #2a2a3c;
+            padding: 3pt 9pt;
+            font-size: 8.5pt;
+            font-weight: bold;
+        }
+        .badge-difficulty { color: #6c63ff; border-color: #6c63ff; }
+        .badge-read       { color: #00d4aa; border-color: #00d4aa; }
+        .badge-date       { color: #6b6b80; }
+
+        /* ---- Section headings (on the white page) ---- */
+        .section-title {
+            color: #6c63ff;
+            font-size: 13pt;
+            font-weight: bold;
+            border-bottom: 1pt solid #6c63ff;
+            padding-bottom: 4pt;
+            margin: 16pt 0 8pt 0;
+        }
+
+        /* ---- Summary blockquote card ---- */
+        .summary-card {
+            background-color: #13131a;
+            border-left: 3pt solid #6c63ff;
+            padding: 11pt 13pt;
+            color: #e8e8f0;
+        }
+        .summary-card p { margin: 0 0 7pt 0; color: #e8e8f0; }
+        .summary-card p.last { margin-bottom: 0; }
+
+        /* ---- Key notes (each topic = its own dark card) ---- */
+        .note-block {
+            background-color: #13131a;
+            border: 0.6pt solid #1e1e2e;
+            padding: 9pt 12pt;
+            margin-bottom: 8pt;
+            color: #d6d6e2;
+        }
+        .note-topic {
+            color: #ffffff;
+            font-size: 11pt;
+            font-weight: bold;
+            padding-bottom: 4pt;
+        }
+        .note-points { margin: 0 0 0 15pt; padding: 0; }
+        .note-points li { margin-bottom: 3pt; color: #d6d6e2; }
+
+        /* ---- Timestamps (dark table; rows break cleanly) ---- */
+        .ts-table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #13131a;
+        }
+        .ts-table td {
+            padding: 6pt 10pt;
+            border-bottom: 0.5pt solid #1e1e2e;
+            vertical-align: top;
+        }
+        .ts-time { color: #00d4aa; font-weight: bold; width: 72pt; }
+        .ts-label { color: #d6d6e2; }
+
+        /* ---- Action items (dark table; teal numbers) ---- */
+        .action-table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #13131a;
+        }
+        .action-table td {
+            padding: 6pt 10pt;
+            border-bottom: 0.5pt solid #1e1e2e;
+            vertical-align: top;
+        }
+        .action-num { color: #00d4aa; font-weight: bold; width: 24pt; }
+        .action-text { color: #d6d6e2; }
+
+        .empty { color: #6b6b80; font-style: italic; }
+
+        /* ---- Footer (muted, on the white page) ---- */
+        #footer_content { color: #6b6b80; font-size: 8pt; }
+        #footer_content .fbar { border-top: 0.5pt solid #c9c9d6; padding-top: 5pt; }
+    </style>
+</head>
+<body>
+
+    <!-- Running footer: rendered on every page -->
+    <div id="footer_content">
+        <div class="fbar">
+            <table style="width: 100%;">
+                <tr>
+                    <td style="text-align: left; color: #6b6b80;">Generated by VidSage</td>
+                    <td style="text-align: right; color: #6b6b80;">{{ generated_date }}</td>
+                </tr>
+            </table>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <div class="header">
+        <div class="brand">Vid<span class="brand-teal">Sage</span></div>
+        <div class="video-title">{{ extraction.title or "Untitled video" }}</div>
+    </div>
+
+    <!-- Metadata row -->
+    <table class="meta-table">
+        <tr>
+            {% if notes_data.difficulty_level %}
+            <td><span class="badge badge-difficulty">{{ notes_data.difficulty_level }}</span></td>
+            {% endif %}
+            {% if notes_data.estimated_read_time %}
+            <td><span class="badge badge-read">{{ notes_data.estimated_read_time }}</span></td>
+            {% endif %}
+            <td><span class="badge badge-date">{{ generated_date }}</span></td>
+        </tr>
+    </table>
+
+    <!-- Summary -->
+    <div class="section-title">Summary</div>
+    <div class="summary-card">
+        {% set paras = (extraction.summary or "").split("\n\n") %}
+        {% for para in paras %}
+            {% if para.strip() %}
+            <p {% if loop.last %}class="last"{% endif %}>{{ para.strip() }}</p>
+            {% endif %}
+        {% else %}
+            <p class="last empty">No summary available.</p>
+        {% endfor %}
+    </div>
+
+    <!-- Key Notes -->
+    <div class="section-title">Key Notes</div>
+    {% for note in notes_data.key_notes %}
+    <div class="note-block">
+        <div class="note-topic">{{ note.topic }}</div>
+        <ul class="note-points">
+            {% for point in note.points %}
+            <li>{{ point }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% else %}
+    <p class="empty">No notes available.</p>
+    {% endfor %}
+
+    <!-- Timestamps -->
+    <div class="section-title">Timestamps</div>
+    {% if extraction.timestamps %}
+    <table class="ts-table">
+        {% for ts in extraction.timestamps %}
+        <tr>
+            <td class="ts-time">{{ ts.time }}</td>
+            <td class="ts-label">{{ ts.label }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p class="empty">No timestamps available.</p>
+    {% endif %}
+
+    <!-- Action Items -->
+    <div class="section-title">Action Items</div>
+    {% if extraction.action_items %}
+    <table class="action-table">
+        {% for item in extraction.action_items %}
+        <tr>
+            <td class="action-num">{{ loop.index }}.</td>
+            <td class="action-text">{{ item }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p class="empty">No action items.</p>
+    {% endif %}
+
+</body>
+</html>

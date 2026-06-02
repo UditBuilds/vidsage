@@ -3,5 +3,5 @@ groq
 youtube-transcript-api
 python-dotenv
 yt-dlp
-fpdf2
+xhtml2pdf
 # sqlite3 is part of the Python standard library (no install required)
