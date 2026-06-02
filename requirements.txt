@@ -1,0 +1,7 @@
+flask
+groq
+youtube-transcript-api
+python-dotenv
+yt-dlp
+fpdf2
+# sqlite3 is part of the Python standard library (no install required)

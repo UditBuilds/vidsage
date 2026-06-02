@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ result.title or "Results" }} — VidSage</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <!-- Toast notifications -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="toast-wrap" id="toast-wrap">
+        {% for category, message in messages %}
+        <div class="toast {{ category }}">
+            <span class="toast-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            </span>
+            <span class="toast-msg">{{ message }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="container">
+            <a href="{{ url_for('index') }}" class="brand">
+                <span class="dot"></span>Vid<span class="accent">Sage</span>
+            </a>
+            <div class="nav-links">
+                <a href="{{ url_for('history') }}" class="nav-link">History</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="result-page">
+        <div class="container">
+            {% if result %}
+            <!-- Header -->
+            <header class="result-header">
+                <h1>{{ result.title or "Untitled video" }}</h1>
+                <div class="badges">
+                    {% if difficulty_level %}
+                    <span class="badge badge-difficulty">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                        {{ difficulty_level }}
+                    </span>
+                    {% endif %}
+                    {% if read_time %}
+                    <span class="badge badge-read">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        {{ read_time }}
+                    </span>
+                    {% endif %}
+                    {% if result.video_url %}
+                    <span class="badge">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                        Source
+                    </span>
+                    {% endif %}
+                </div>
+                {% if result.video_url %}
+                <div class="url-row">
+                    <span class="timestamp">{{ result.video_url }}</span>
+                    <button type="button" class="icon-btn" id="copy-url-btn"
+                            data-url="{{ result.video_url }}" title="Copy video URL" aria-label="Copy video URL">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                </div>
+                {% endif %}
+            </header>
+
+            <!-- Summary -->
+            <div class="card summary-card" id="content-summary">
+                <div class="block-title"><span class="bar"></span>Summary</div>
+                {% for para in result.summary.split('\n\n') %}
+                    {% if para.strip() %}<p>{{ para.strip() }}</p>{% endif %}
+                {% endfor %}
+            </div>
+
+            <!-- Key Notes (accordion) -->
+            <div class="section-block" style="margin: 2rem 0;" id="content-notes">
+                <div class="block-title"><span class="bar"></span>Key Notes</div>
+                {% for note in key_notes %}
+                <div class="accordion open">
+                    <button type="button" class="accordion-header">
+                        <span>{{ note.topic }}</span>
+                        <span class="chevron">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </span>
+                    </button>
+                    <div class="accordion-body">
+                        <ul>
+                            {% for point in note.points %}
+                            <li>{{ point }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+                {% else %}
+                <div class="card empty">No notes available.</div>
+                {% endfor %}
+            </div>
+
+            <!-- Timestamps (timeline) -->
+            <div class="section-block" style="margin: 2rem 0;">
+                <div class="block-title"><span class="bar"></span>Timestamps</div>
+                {% if result.timestamps %}
+                <ul class="timeline">
+                    {% for ts in result.timestamps %}
+                    <li>
+                        {% if video_id %}
+                            {%- set p = ts.time.split(':') -%}
+                            {%- if p|length == 3 -%}{%- set seconds = p[0]|int * 3600 + p[1]|int * 60 + p[2]|int -%}
+                            {%- elif p|length == 2 -%}{%- set seconds = p[0]|int * 60 + p[1]|int -%}
+                            {%- else -%}{%- set seconds = p[0]|int -%}{%- endif -%}
+                            <a class="ts-time" href="https://www.youtube.com/watch?v={{ video_id }}&t={{ seconds }}s" target="_blank" rel="noopener">{{ ts.time }}</a>
+                        {% else %}
+                            <span class="ts-time">{{ ts.time }}</span>
+                        {% endif %}
+                        <span class="ts-label">{{ ts.label }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="card empty">No timestamps available.</div>
+                {% endif %}
+            </div>
+
+            <!-- Action Items (checklist) -->
+            <div class="section-block" style="margin: 2rem 0;" id="content-actions">
+                <div class="block-title"><span class="bar"></span>Action Items</div>
+                {% if result.action_items %}
+                <ul class="checklist">
+                    {% for item in result.action_items %}
+                    <li class="check-item">
+                        <span class="box">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        </span>
+                        <span class="check-text">{{ item }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="card empty">No action items.</div>
+                {% endif %}
+            </div>
+
+            {% else %}
+            <div class="card empty">No results to display yet.</div>
+            {% endif %}
+        </div>
+    </main>
+
+    <!-- Sticky action bar -->
+    {% if result %}
+    <div class="action-bar">
+        {% if result.id %}
+        <a class="btn btn-primary" href="{{ url_for('download_pdf', extraction_id=result.id) }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+            <span>Download PDF</span>
+        </a>
+        <a class="btn btn-secondary" href="{{ url_for('download', extraction_id=result.id) }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download .md</span>
+        </a>
+        {% endif %}
+        <button type="button" class="btn btn-secondary" id="copy-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy notes</span>
+        </button>
+        <a class="btn btn-ghost" href="{{ url_for('index') }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Extract another</span>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- Back to top -->
+    <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+    </button>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
