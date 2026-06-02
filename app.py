@@ -246,7 +246,15 @@ def extract():
         # Step 2: bail out if we still have no usable transcript.
         if not transcript_data or transcript_data.get("error"):
             reason = (transcript_data or {}).get("error", "unknown error")
-            flash(f"Could not get a transcript: {reason}", "error")
+            # If the failure was due to missing ffmpeg, give actionable advice.
+            if "ffmpeg" in str(reason).lower():
+                flash(
+                    "This video has no captions. Install FFmpeg to enable "
+                    "audio processing.",
+                    "error",
+                )
+            else:
+                flash(f"Could not get a transcript: {reason}", "error")
             return redirect(url_for("index"))
 
         # Step 3: extract structured notes.

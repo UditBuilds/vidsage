@@ -5,8 +5,10 @@ with yt-dlp and transcribes it through Groq's Whisper endpoint.
 """
 
 import os
+import shutil
 
 import yt_dlp
+from yt_dlp.utils import DownloadError
 from groq import Groq
 
 from config import Config
@@ -14,6 +16,21 @@ from config import Config
 
 # Groq's audio transcription endpoint rejects files larger than 25 MB.
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
+
+# User-facing message returned when ffmpeg is unavailable.
+FFMPEG_ERROR_MESSAGE = (
+    "FFmpeg is not installed. Please install it to process audio files. "
+    "YouTube videos with captions work without FFmpeg."
+)
+
+
+class FFmpegNotFoundError(RuntimeError):
+    """Raised when ffmpeg/ffprobe is required but not available."""
+
+
+def _ffmpeg_available():
+    """Return True if both ffmpeg and ffprobe are discoverable on PATH."""
+    return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
 
 def _looks_like_url(source):
@@ -27,9 +44,16 @@ def download_audio(video_url, output_dir=None):
     """Download a video's audio track as mp3 to ``output_dir``.
 
     Returns the path to the downloaded mp3 file.
+
+    Raises :class:`FFmpegNotFoundError` if ffmpeg/ffprobe are missing, since
+    the mp3 post-processing step depends on them.
     """
     output_dir = output_dir or Config.TEMP_DIR
     os.makedirs(output_dir, exist_ok=True)
+
+    # Audio extraction requires ffmpeg; fail fast with a clear signal.
+    if not _ffmpeg_available():
+        raise FFmpegNotFoundError(FFMPEG_ERROR_MESSAGE)
 
     # yt-dlp substitutes the real video id into the %(id)s template; the
     # mp3 postprocessor rewrites the extension to .mp3.
@@ -50,8 +74,16 @@ def download_audio(video_url, output_dir=None):
         ],
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(video_url, download=True)
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(video_url, download=True)
+    except DownloadError as exc:
+        # yt-dlp surfaces missing ffmpeg/ffprobe as a DownloadError; detect
+        # it and re-raise as our specific, friendly error.
+        msg = str(exc).lower()
+        if "ffmpeg" in msg or "ffprobe" in msg:
+            raise FFmpegNotFoundError(FFMPEG_ERROR_MESSAGE) from exc
+        raise
 
     return os.path.join(output_dir, f"{info['id']}.mp3")
 
@@ -119,6 +151,15 @@ def transcribe_audio(source):
                 return result
 
         response = _transcribe_file(audio_path)
+
+    except FFmpegNotFoundError:
+        # Specific, friendly response when audio processing can't run.
+        return {
+            "error": FFMPEG_ERROR_MESSAGE,
+            "transcript_text": "",
+            "segments": [],
+            "video_id": "",
+        }
 
     except Exception as exc:  # noqa: BLE001 - surface any failure gracefully
         result["error"] = f"{type(exc).__name__}: {exc}"
