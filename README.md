@@ -23,7 +23,7 @@
 - 📋 **Summary, Key Notes, Timestamps, Action Items**
 - ⏱️ **Handles videos up to 3+ hours** (auto-chunking)
 - 📄 **Export as PDF** (branded) **or Markdown**
-- 🗂️ **Extraction history with search**
+- 🗂️ **Extraction history**
 - 🎨 **Dark-themed professional UI**
 - ⚡ **Fast** — Groq inference, not OpenAI
 
