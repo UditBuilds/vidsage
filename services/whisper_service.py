@@ -6,6 +6,7 @@ with yt-dlp and transcribes it through Groq's Whisper endpoint.
 
 import os
 import shutil
+import subprocess
 
 import yt_dlp
 from yt_dlp.utils import DownloadError
@@ -16,6 +17,10 @@ from config import Config
 
 # Groq's audio transcription endpoint rejects files larger than 25 MB.
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
+
+# When a downloaded/local file is still over the limit, split it into
+# chunks of this many seconds (20 minutes) and transcribe each part.
+SEGMENT_SECONDS = 20 * 60
 
 # User-facing message returned when ffmpeg is unavailable.
 FFMPEG_ERROR_MESSAGE = (
@@ -59,6 +64,8 @@ def download_audio(video_url, output_dir=None):
     # mp3 postprocessor rewrites the extension to .mp3.
     outtmpl = os.path.join(output_dir, "%(id)s.%(ext)s")
 
+    # Encode to very low bitrate mono mp3 so even multi-hour videos stay
+    # small: 16 kbps mono is ~7 MB/hour (a 3-hour video is ~21 MB).
     ydl_opts = {
         "format": "bestaudio/best",
         "outtmpl": outtmpl,
@@ -69,8 +76,11 @@ def download_audio(video_url, output_dir=None):
             {
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": "128",
+                "preferredquality": "16",  # 16 kbps
             }
+        ],
+        "postprocessor_args": [
+            "-ac", "1",  # mono channel
         ],
     }
 
@@ -88,26 +98,117 @@ def download_audio(video_url, output_dir=None):
     return os.path.join(output_dir, f"{info['id']}.mp3")
 
 
-def _transcribe_file(audio_path):
-    """Send a local audio file to Groq Whisper and return the response.
-
-    Raises ``ValueError`` if the file exceeds Groq's size limit.
-    """
-    size = os.path.getsize(audio_path)
-    if size > MAX_FILE_SIZE_BYTES:
-        raise ValueError(
-            f"Audio file is {size / (1024 * 1024):.1f} MB, which exceeds "
-            f"Groq's {MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB limit."
-        )
-
-    client = Groq(api_key=Config.GROQ_API_KEY)
-
+def _transcribe_one(audio_path, client):
+    """Send a single audio file to Groq Whisper and return the response."""
     with open(audio_path, "rb") as audio_file:
         return client.audio.transcriptions.create(
             file=(os.path.basename(audio_path), audio_file.read()),
             model=Config.GROQ_WHISPER_MODEL,
             response_format="verbose_json",
         )
+
+
+def _parse_response(response, time_offset=0.0):
+    """Normalize a Whisper response into ``(text, segments)``.
+
+    ``time_offset`` is added to each segment's start so chunk timestamps
+    become absolute when several chunks are stitched together.
+    """
+    text = (getattr(response, "text", "") or "").strip()
+
+    segments = []
+    for seg in getattr(response, "segments", None) or []:
+        # verbose_json segments may be dicts or objects depending on SDK.
+        if isinstance(seg, dict):
+            start = float(seg.get("start", 0.0))
+            end = float(seg.get("end", 0.0))
+            seg_text = (seg.get("text", "") or "").strip()
+        else:
+            start = float(getattr(seg, "start", 0.0))
+            end = float(getattr(seg, "end", 0.0))
+            seg_text = (getattr(seg, "text", "") or "").strip()
+        segments.append(
+            {
+                "text": seg_text,
+                "start": start + time_offset,
+                "duration": end - start,
+            }
+        )
+    return text, segments
+
+
+def _split_audio(audio_path, output_dir, segment_seconds=SEGMENT_SECONDS):
+    """Split an audio file into fixed-length chunks using ffmpeg.
+
+    Returns the sorted list of chunk file paths. Requires ffmpeg.
+    """
+    base = os.path.splitext(os.path.basename(audio_path))[0]
+    pattern = os.path.join(output_dir, f"{base}_chunk_%03d.mp3")
+
+    # ffmpeg -i input.mp3 -f segment -segment_time 1200 -c copy chunk_%03d.mp3
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", audio_path,
+        "-f", "segment",
+        "-segment_time", str(segment_seconds),
+        "-c", "copy",
+        pattern,
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+    prefix = f"{base}_chunk_"
+    chunks = sorted(
+        os.path.join(output_dir, name)
+        for name in os.listdir(output_dir)
+        if name.startswith(prefix) and name.endswith(".mp3")
+    )
+    return chunks
+
+
+def _transcribe_path(audio_path, output_dir, client):
+    """Transcribe a local audio file, splitting it if it's over the limit.
+
+    Returns ``(text, segments)``. Files under Groq's 25 MB limit are sent
+    directly; larger files are split into ``SEGMENT_SECONDS`` chunks, each
+    transcribed separately, with segments merged into one timeline. All
+    temporary chunk files are removed afterwards.
+    """
+    size = os.path.getsize(audio_path)
+    if size <= MAX_FILE_SIZE_BYTES:
+        return _parse_response(_transcribe_one(audio_path, client))
+
+    # Oversized: splitting needs ffmpeg.
+    if not _ffmpeg_available():
+        raise FFmpegNotFoundError(FFMPEG_ERROR_MESSAGE)
+
+    os.makedirs(output_dir, exist_ok=True)
+    chunk_paths = _split_audio(audio_path, output_dir)
+    if not chunk_paths:
+        raise ValueError(
+            f"Audio file is {size / (1024 * 1024):.1f} MB and could not be "
+            "split for transcription."
+        )
+
+    texts = []
+    all_segments = []
+    try:
+        for index, chunk in enumerate(chunk_paths):
+            text, segments = _parse_response(
+                _transcribe_one(chunk, client),
+                time_offset=index * SEGMENT_SECONDS,
+            )
+            if text:
+                texts.append(text)
+            all_segments.extend(segments)
+    finally:
+        # Clean up every chunk we created.
+        for chunk in chunk_paths:
+            try:
+                os.remove(chunk)
+            except OSError:
+                pass
+
+    return " ".join(texts).strip(), all_segments
 
 
 def transcribe_audio(source):
@@ -137,6 +238,8 @@ def transcribe_audio(source):
     is_url = _looks_like_url(source)
     audio_path = None
     downloaded = False
+    # Temporary chunk files (from splitting) are written here.
+    chunk_dir = Config.TEMP_DIR
 
     try:
         if is_url:
@@ -150,7 +253,11 @@ def transcribe_audio(source):
                 result["error"] = f"Audio file not found: {audio_path}"
                 return result
 
-        response = _transcribe_file(audio_path)
+        client = Groq(api_key=Config.GROQ_API_KEY)
+        text, segments = _transcribe_path(audio_path, chunk_dir, client)
+        result["transcript_text"] = text
+        result["segments"] = segments
+        return result
 
     except FFmpegNotFoundError:
         # Specific, friendly response when audio processing can't run.
@@ -172,34 +279,6 @@ def transcribe_audio(source):
                 os.remove(audio_path)
             except OSError:
                 pass
-
-    result["transcript_text"] = (getattr(response, "text", "") or "").strip()
-
-    segments = []
-    for seg in getattr(response, "segments", None) or []:
-        # verbose_json segments may be dicts or objects depending on SDK.
-        if isinstance(seg, dict):
-            segments.append(
-                {
-                    "text": (seg.get("text", "") or "").strip(),
-                    "start": float(seg.get("start", 0.0)),
-                    "duration": float(seg.get("end", 0.0))
-                    - float(seg.get("start", 0.0)),
-                }
-            )
-        else:
-            start = float(getattr(seg, "start", 0.0))
-            end = float(getattr(seg, "end", 0.0))
-            segments.append(
-                {
-                    "text": (getattr(seg, "text", "") or "").strip(),
-                    "start": start,
-                    "duration": end - start,
-                }
-            )
-    result["segments"] = segments
-
-    return result
 
 
 def transcribe_video(video_url):

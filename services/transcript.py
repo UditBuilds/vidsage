@@ -48,18 +48,26 @@ def get_video_id(video_url):
     return None
 
 
-def _fetch_segments(video_id):
+# Preferred caption languages for the retry pass. 'a.en' targets
+# auto-generated English captions, which many long videos have even when
+# manual captions are missing.
+_FALLBACK_LANGUAGES = ["en", "en-US", "en-GB", "a.en"]
+
+
+def _fetch_segments(video_id, languages=None):
     """Return transcript segments as a list of dicts for a video id.
 
     Normalizes across youtube-transcript-api versions: the modern API is
     instance-based (``YouTubeTranscriptApi().fetch(...)`` returning objects
     with ``.text``/``.start``/``.duration``), while older releases expose
     the classmethod ``YouTubeTranscriptApi.get_transcript(...)`` returning
-    plain dicts.
+    plain dicts. When ``languages`` is given it's passed through so the
+    caller can prefer specific (incl. auto-generated) caption tracks.
     """
     # Modern (>=1.0) instance API.
     if hasattr(YouTubeTranscriptApi, "fetch"):
-        fetched = YouTubeTranscriptApi().fetch(video_id)
+        api = YouTubeTranscriptApi()
+        fetched = api.fetch(video_id, languages=languages) if languages else api.fetch(video_id)
         segments = []
         for snippet in fetched:
             if isinstance(snippet, dict):
@@ -75,6 +83,8 @@ def _fetch_segments(video_id):
         return segments
 
     # Legacy (<1.0) classmethod API.
+    if languages:
+        return YouTubeTranscriptApi.get_transcript(video_id, languages=languages)
     return YouTubeTranscriptApi.get_transcript(video_id)
 
 
@@ -109,9 +119,14 @@ def get_youtube_transcript(url):
 
     try:
         raw_segments = _fetch_segments(video_id)
-    except Exception as exc:  # noqa: BLE001 - surface any API failure gracefully
-        result["error"] = f"{type(exc).__name__}: {exc}"
-        return result
+    except Exception:  # noqa: BLE001 - first attempt failed; try harder below
+        # Retry with explicit language preferences, including auto-generated
+        # English captions ('a.en'), before giving up to the Whisper path.
+        try:
+            raw_segments = _fetch_segments(video_id, languages=_FALLBACK_LANGUAGES)
+        except Exception as exc:  # noqa: BLE001 - surface the failure gracefully
+            result["error"] = f"{type(exc).__name__}: {exc}"
+            return result
 
     segments = [
         {
