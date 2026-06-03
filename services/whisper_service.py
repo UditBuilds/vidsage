@@ -64,8 +64,9 @@ def download_audio(video_url, output_dir=None):
     # mp3 postprocessor rewrites the extension to .mp3.
     outtmpl = os.path.join(output_dir, "%(id)s.%(ext)s")
 
-    # Encode to very low bitrate mono mp3 so even multi-hour videos stay
-    # small: 16 kbps mono is ~7 MB/hour (a 3-hour video is ~21 MB).
+    # Encode to low bitrate mono mp3 so multi-hour videos stay small:
+    # 24 kbps mono is ~10 MB/hour. Videos under ~2.5 hours fit within the
+    # 25 MB limit; longer ones fall back to the split logic below.
     ydl_opts = {
         "format": "bestaudio/best",
         "outtmpl": outtmpl,
@@ -76,7 +77,7 @@ def download_audio(video_url, output_dir=None):
             {
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": "16",  # 16 kbps
+                "preferredquality": "24",  # 24 kbps
             }
         ],
         "postprocessor_args": [
