@@ -2,12 +2,14 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
-![Groq](https://img.shields.io/badge/Groq-LLaMA%203.3%20%2B%20Whisper-F55036?logo=groq&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-API-F55036?logo=groq&logoColor=white)
+![Whisper](https://img.shields.io/badge/Whisper-Large%20V3-00A67E)
 ![License](https://img.shields.io/badge/License-MIT-22c55e)
+![Last Commit](https://img.shields.io/github/last-commit/UditBuilds/vidsage)
 
 # VidSage 🧠
 
-**Extract organized notes, timestamps, and action items from any YouTube video or audio file — powered by Groq LLaMA + Whisper.**
+**Extract organized notes, timestamps, and action items from any YouTube video or audio file — powered by Groq LLaMA 3.3-70B + Whisper. Handles videos up to 3+ hours.**
 
 </div>
 
@@ -15,27 +17,43 @@
 
 ## ✨ Features
 
-- 🎥 **YouTube & file support** — paste any YouTube URL (`watch`, `youtu.be`, `shorts`) or upload an `mp4`, `mp3`, `wav`, `m4a`, or `webm` file.
-- 📝 **Caption-first, Whisper fallback** — uses existing YouTube captions when available, and automatically falls back to Groq Whisper transcription when they aren't.
-- 🤖 **AI-structured notes** — Groq LLaMA 3.3 turns raw transcripts into a clean title, multi-paragraph summary, topic-grouped key notes, timestamps, and action items.
-- ⏱️ **Clickable timestamps** — jump straight to the moment on YouTube (`?t=` deep links).
-- 🎯 **Difficulty & read-time** — every extraction is tagged with a difficulty level and an estimated read time.
-- 📄 **Export anywhere** — download polished **PDF** (fpdf2) or **Markdown** versions of your notes.
-- 🗂️ **History** — every extraction is saved to a local SQLite database and browsable from the History page.
-- 🌑 **Modern dark UI** — responsive, SaaS-grade interface with tabs, drag-and-drop upload, accordions, a timeline, and toast notifications.
+- 🎯 **YouTube URL → instant structured notes**
+- 🎙️ **Audio/video file upload** (`mp3`, `mp4`, `wav`, `m4a`)
+- 🧠 **AI-powered extraction** via Groq LLaMA 3.3-70B
+- 📋 **Summary, Key Notes, Timestamps, Action Items**
+- ⏱️ **Handles videos up to 3+ hours** (auto-chunking)
+- 📄 **Export as PDF** (branded) **or Markdown**
+- 🗂️ **Extraction history with search**
+- 🎨 **Dark-themed professional UI**
+- ⚡ **Fast** — Groq inference, not OpenAI
+
+---
+
+## 📸 Screenshots
+
+### Homepage
+![VidSage Homepage](docs/screenshots/homepage.png)
+
+### Result Page
+![VidSage Results](docs/screenshots/result.png)
+
+### PDF Export
+![VidSage PDF](docs/screenshots/pdf.png)
 
 ---
 
 ## 🛠️ Tech Stack
 
-| Component       | Technology                                            |
-| --------------- | ----------------------------------------------------- |
-| **Backend**     | [Flask](https://flask.palletsprojects.com/) (Python)  |
-| **AI / LLM**    | [Groq](https://groq.com/) — LLaMA 3.3 70B Versatile   |
-| **Transcription** | YouTube Transcript API · Groq Whisper Large v3 · yt-dlp |
-| **Database**    | SQLite (built-in `sqlite3`)                           |
-| **Export**      | fpdf2 (PDF) · native Markdown                          |
-| **Frontend**    | HTML5 · CSS3 (Inter) · vanilla JavaScript             |
+| Component             | Technology                |
+| --------------------- | ------------------------- |
+| **Backend**           | Flask (Python)            |
+| **AI / LLM**          | Groq LLaMA 3.3-70B        |
+| **Transcription**     | Groq Whisper Large V3     |
+| **YouTube Captions**  | youtube-transcript-api    |
+| **Audio Download**    | yt-dlp + FFmpeg           |
+| **PDF Export**        | xhtml2pdf                 |
+| **Database**          | SQLite                    |
+| **Frontend**          | HTML, CSS, Vanilla JS     |
 
 ---
 
@@ -44,14 +62,17 @@
 ### Prerequisites
 
 - **Python 3.10+**
-- A **Groq API key** — get one free at [console.groq.com/keys](https://console.groq.com/keys)
-- **FFmpeg** installed and on your `PATH` (required by `yt-dlp` for audio extraction)
+- A **Groq API key** — free at [console.groq.com](https://console.groq.com/keys)
+- **FFmpeg** installed and on your `PATH` (required by `yt-dlp` for audio download/splitting)
+  - Windows: `winget install ffmpeg`
+  - macOS: `brew install ffmpeg`
+  - Linux: `sudo apt install ffmpeg`
 
 ### Installation
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-username/vidsage.git
+git clone https://github.com/UditBuilds/vidsage.git
 cd vidsage
 
 # 2. Create and activate a virtual environment
@@ -83,18 +104,20 @@ Then open **http://localhost:5000** in your browser. 🎉
 ## ⚙️ How It Works
 
 ```
-┌──────────────────────┐     ┌──────────────────────┐     ┌──────────────────────┐     ┌──────────────────────┐
-│  YouTube URL /        │     │   Transcript          │     │    LLM Processing     │     │   Structured Notes    │
-│  Audio File           │ ──▶ │   Extraction          │ ──▶ │    (Groq LLaMA 3.3)   │ ──▶ │   Summary · Notes ·   │
-│                       │     │   Captions / Whisper  │     │                       │     │   Timestamps · Tasks  │
-└──────────────────────┘     └──────────────────────┘     └──────────────────────┘     └──────────────────────┘
-        Step 1                       Step 2                        Step 3                        Step 4
+┌───────────────┐    ┌───────────────┐    ┌───────────────┐    ┌───────────────┐    ┌───────────────┐
+│   Paste URL   │    │    Fetch      │    │  Groq LLaMA   │    │  Structured   │    │   Export as   │
+│  or upload    │ ─▶ │  transcript   │ ─▶ │   processes   │ ─▶ │     notes     │ ─▶ │     PDF or    │
+│ audio/video   │    │ captions or   │    │  (chunked for │    │   returned    │    │   Markdown    │
+│               │    │   Whisper     │    │  long videos) │    │   instantly   │    │               │
+└───────────────┘    └───────────────┘    └───────────────┘    └───────────────┘    └───────────────┘
+     Step 1               Step 2                Step 3               Step 4               Step 5
 ```
 
-1. **Input** — the user submits a YouTube link or uploads a media file.
-2. **Transcript Extraction** — VidSage pulls existing captions, or downloads the audio with `yt-dlp` and transcribes it via Groq Whisper.
-3. **LLM Processing** — the transcript is chunked (if long) and sent to Groq LLaMA, which returns strict JSON notes.
-4. **Structured Notes** — results are saved to SQLite and rendered as an interactive page, exportable to PDF or Markdown.
+1. **Paste a YouTube URL or upload an audio/video file.**
+2. **VidSage fetches the transcript** — existing YouTube captions when available, otherwise audio is downloaded with `yt-dlp` and transcribed via Groq Whisper.
+3. **Groq LLaMA processes the transcript** — long videos are automatically chunked to stay within rate/size limits, and the model returns strict JSON notes.
+4. **Structured notes are returned instantly** — summary, key notes, timestamps, and action items, saved to SQLite.
+5. **Export as PDF or Markdown.**
 
 ---
 
@@ -104,15 +127,16 @@ Then open **http://localhost:5000** in your browser. 🎉
 vidsage/
 ├── app.py                  # Flask app: routes, pipeline wiring, PDF/MD export
 ├── config.py               # Loads env vars (Groq key, models, paths) via dotenv
+├── demo_test.py            # Quick smoke test for core helpers
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Template for environment variables
 ├── .gitignore
 │
 ├── services/
 │   ├── __init__.py
-│   ├── transcript.py       # Fetch YouTube captions (with ID parsing)
-│   ├── whisper_service.py  # yt-dlp audio download + Groq Whisper transcription
-│   └── extractor.py        # Groq LLaMA note extraction (chunking, JSON parsing)
+│   ├── transcript.py       # Fetch YouTube captions (ID parsing + language retry)
+│   ├── whisper_service.py  # yt-dlp audio download + Whisper (compress, split)
+│   └── extractor.py        # Groq LLaMA note extraction (chunking, rate limits)
 │
 ├── models/
 │   ├── __init__.py
@@ -122,9 +146,14 @@ vidsage/
 │   ├── css/style.css       # Dark, modern design system
 │   └── js/main.js          # Tabs, drag-drop, accordions, toasts, copy
 │
-└── templates/
-    ├── index.html          # Landing page: hero + extraction form
-    └── result.html         # Notes view: summary, notes, timeline, actions
+├── templates/
+│   ├── index.html          # Landing page: hero + extraction form
+│   ├── result.html         # Notes view: summary, notes, timeline, actions
+│   ├── pdf_template.html   # PDF export layout (xhtml2pdf)
+│   └── 404.html            # Branded not-found page
+│
+└── docs/
+    └── screenshots/        # README screenshots
 ```
 
 ---
@@ -142,6 +171,14 @@ Configure these in your `.env` file (see [`.env.example`](.env.example)):
 | `DATABASE_PATH`      |    ❌    | `vidsage.db`                | SQLite database file location                   |
 | `TEMP_DIR`           |    ❌    | `tmp`                       | Directory for temporary downloaded/upload files |
 | `FLASK_DEBUG`        |    ❌    | `True`                      | Enable Flask debug mode (`True`/`False`)        |
+
+---
+
+## ⚠️ Limitations
+
+- **Videos over 3 hours** may have reduced note coverage — the transcript is evenly sampled into chunks rather than processed in full, to stay within Groq's rate limits.
+- **Videos without captions require FFmpeg** — audio is downloaded and transcribed via Whisper, which depends on FFmpeg being installed and on your `PATH`.
+- **Requires an active Groq API key** — both note extraction and Whisper transcription run on Groq.
 
 ---
 
