@@ -4,4 +4,5 @@ youtube-transcript-api
 python-dotenv
 yt-dlp
 xhtml2pdf
+gunicorn
 # sqlite3 is part of the Python standard library (no install required)
